@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Дозовый профиль — KazEnergy{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Дозовый профиль ВВЭР-1200 — гауссова модель GPM</h1>
+  <p>Гауссова модель рассеяния (Gaussian Plume Model). Площадка Улькен, скорость ветра 3.5 м/с, класс устойчивости D.</p>
+</div>
+
+<div class="chart-box">
+  <h3>Дозовый профиль при нормальной эксплуатации (мЗв/год, логарифмическая шкала)</h3>
+  <img src="{{ url_for('static', filename='charts/radiation.png') }}" alt="dose">
+</div>
+
+<div class="card">
+  <h3>Расчётные дозы по расстоянию</h3>
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr>
+      <th>Расстояние, км</th><th>Доза, мЗв/год</th>
+      <th>% от лимита МАГАТЭ (1 мЗв/год)</th><th>Оценка</th>
+    </tr></thead>
+    <tbody>
+    {% for d in doses %}
+    <tr>
+      <td>{{ d.distance_km }}</td>
+      <td>{{ "%.6f"|format(d.dose_msv_year) }}</td>
+      <td>{{ "%.4f"|format(d.dose_msv_year * 100) }}%</td>
+      <td><span class="badge green">Безопасно</span></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Параметры гауссовой модели</h3>
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr><th>Параметр</th><th>Значение</th><th>Описание</th></tr></thead>
+    <tbody>
+      <tr><td>Q — мощность источника</td><td>1.2 × 10⁹ Бк/с</td><td>Выброс при нормальной эксплуатации</td></tr>
+      <tr><td>u — скорость ветра</td><td>3.5 м/с</td><td>Среднегодовая для района Балхаш</td></tr>
+      <tr><td>H — высота трубы</td><td>80 м</td><td>Эффективная высота источника</td></tr>
+      <tr><td>Класс устойчивости</td><td>D (нейтральный)</td><td>По Паскуиллу-Гиффорду</td></tr>
+      <tr><td>Лимит МАГАТЭ</td><td>1 мЗв/год</td><td>Для населения вокруг АЭС</td></tr>
+      <tr><td>Доза на 1 км</td><td>0.001 мЗв/год</td><td>В 1000 раз ниже лимита</td></tr>
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}

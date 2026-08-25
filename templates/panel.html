@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Transfer Learning — KazEnergy{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Transfer Learning — панельное обучение на 6 странах</h1>
+  <p>Гипотеза H1: модели, обученные на международных данных ядерного перехода, точнее прогнозируют CO2 для КЗ.</p>
+</div>
+
+
+<div class="card">
+  <h3>Состав панельного датасета (72 наблюдения)</h3>
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr><th>Страна</th><th>Период</th><th>Строк</th><th>Особенность</th><th>Роль</th></tr></thead>
+    <tbody>
+      <tr><td>Казахстан</td><td>2000–2024</td><td>25</td><td>Исходные данные</td><td><span class="badge amber">Цель прогноза</span></td></tr>
+      <tr><td>Франция</td><td>1973–2023</td><td>7</td><td>АЭС с 1974 г., -68% CO2</td><td><span class="badge blue">Аналог</span></td></tr>
+      <tr><td>Финляндия</td><td>1975–2023</td><td>7</td><td>АЭС с 1977 г., -59% CO2</td><td><span class="badge blue">Аналог</span></td></tr>
+      <tr><td>Швеция</td><td>1972–2023</td><td>7</td><td>АЭС с 1972 г., -71% CO2</td><td><span class="badge blue">Аналог</span></td></tr>
+      <tr><td>Германия</td><td>1975–2023</td><td>6</td><td>Отказ от АЭС 2011–2023</td><td><span class="badge red">Контрпример</span></td></tr>
+      <tr><td>Беларусь</td><td>2010–2024</td><td>7</td><td>ВВЭР-1200 с 2021 г., -41% CO2</td><td><span class="badge green">Ключевой аналог</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Результат Transfer Learning — KZ-only vs Панель</h3>
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr>
+      <th>Модель</th>
+      <th>KZ RMSE</th><th>KZ R2</th>
+      <th>Panel RMSE</th><th>Panel R2</th>
+      <th>Улучшение RMSE</th><th>Вывод</th>
+    </tr></thead>
+    <tbody>
+    {% for m in models %}
+    <tr {% if m.panel_r2 and m.panel_r2 > 0.7 %}class="best-row"{% endif %}>
+      <td><b>{{ m.model_name }}</b></td>
+      <td>{{ "%.3f"|format(m.test_rmse) }}</td>
+      <td class="{{ 'up' if m.test_r2 > 0 else 'down' }}">{{ "%.4f"|format(m.test_r2) }}</td>
+      <td>{{ "%.3f"|format(m.panel_rmse) if m.panel_rmse else '—' }}</td>
+      <td class="{{ 'up' if m.panel_r2 and m.panel_r2 > 0 else 'down' }}">
+        {{ "%.4f"|format(m.panel_r2) if m.panel_r2 else '—' }}</td>
+      <td class="{{ 'up' if m.improvement_pct and m.improvement_pct > 0 else 'down' }}">
+        {% if m.improvement_pct %}{{ "%+.1f"|format(m.improvement_pct) }}%{% else %}—{% endif %}</td>
+      <td>
+        {% if m.panel_r2 and m.panel_r2 > 0.7 %}
+          <span class="badge green">Лучшая панельная</span>
+        {% elif m.improvement_pct and m.improvement_pct > 0 %}
+          <span class="badge blue">Улучшилась</span>
+        {% else %}
+          <span class="badge amber">Без улучшения</span>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+
+<div class="card" style="background:#D4EDDA;border-color:#A8D5B5">
+  <h3 style="color:#1E6B3C">Вывод: Гипотеза H1 {{ 'подтверждена' if confirmed else 'требует уточнения' }}</h3>
+  <p style="margin-top:8px">
+    {% set pos = models|selectattr('improvement_pct','greaterthan',0)|list|length %}
+    {{ pos }} из {{ models|length }} моделей улучшили метрику RMSE при переходе к панельному обучению.
+    Лучшая панельная модель — <b>{{ best_panel }}</b>
+    (RMSE={{ "%.3f"|format(best_panel_rmse) }}, R2={{ "%.4f"|format(best_panel_r2) }}).
+  </p>
+</div>
+{% endblock %}

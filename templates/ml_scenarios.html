@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}ML-прогноз сценариев — KazEnergy{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Прогноз CO2 после интеграции АЭС — модель Ridge Regression (Panel)</h1>
+  <p>
+    Используется лучшая панельная модель: <b>Ridge Regression</b> (Panel R²=0.703, RMSE=7.37 МтCO2).
+    Обучена на данных 6 стран: КЗ, Франция, Финляндия, Швеция, Германия, Беларусь.
+    Ключевой признак: <b>nuclear_pct</b> — доля атомной генерации (выучено из опыта БелАЭС, Франции, Финляндии).
+  </p>
+</div>
+
+<div class="card" style="background:#D4EDDA;border-color:#A8D5B5;margin-bottom:18px">
+  <h3 style="color:#1E6B3C">Почему Ridge Panel — выбранная модель для прогноза АЭС</h3>
+  <p style="margin-top:8px;font-size:13px">
+    Модель обучена на данных стран, уже прошедших ядерный переход. Она «выучила» паттерн:
+    при росте nuclear_pct с 0% до 10–30% суммарный CO2 снижается на 20–40%.
+    Этот паттерн взят из реальных данных Беларуси (ВВЭР-1200, -41% CO2 за 3 года),
+    Финляндии (-75% за 48 лет) и Франции (-68% за 50 лет).
+    KZ-only модели не могут предсказать этот эффект — в казахстанских данных nuclear_pct всегда 0%.
+  </p>
+</div>
+
+{% for sc, rows in scenarios.items() %}
+<div class="card">
+  <h3>
+    <span class="badge {{ 'green' if sc=='B' else 'amber' if sc=='A' else 'red' }}">{{ sc }}</span>
+    {{ labels[sc] }}
+    <span style="font-size:12px;color:#6B6B6B;font-weight:normal;margin-left:10px">
+      — прогноз Ridge Panel (суммарный CO2)
+    </span>
+  </h3>
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr>
+      <th>Год</th>
+      <th>АЭС мощность, ГВт</th>
+      <th>Доля АЭС, %</th>
+      <th>CO2 (Ridge ML), МтCO2</th>
+      <th>г/кВтч</th>
+      <th>Снижение vs 2024, %</th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr style="{% if r.nuclear_pct > 0 and loop.previtem is not defined or (loop.previtem and r.nuclear_cap_gw > loop.previtem.nuclear_cap_gw) %}background:#D4EDDA{% endif %}">
+      <td><b>{{ r.year }}</b></td>
+      <td>{{ r.nuclear_cap_gw }}</td>
+      <td class="{{ 'up' if r.nuclear_pct > 10 else '' }}">{{ r.nuclear_pct }}</td>
+      <td><b class="{{ 'up' if r.red_total > 0 else 'down' }}">{{ r.co2_total_ml }}</b></td>
+      <td class="{{ 'up' if r.grid_intensity < 500 else '' }}">{{ r.grid_intensity }}</td>
+      <td class="{{ 'up' if r.red_total > 0 else 'down' }}"><b>{{ "%+.1f"|format(r.red_total) }}%</b></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p style="font-size:11px;color:#888;margin-top:6px">
+    CO2 (Ridge ML) — прогноз суммарного CO2 экономики КЗ.
+    CO2 (физ.) — только прямые выбросы энергосектора (для справки).
+    Снижение считается от базы 2024 г. (228.0 МтCO2 суммарный).
+  </p>
+</div>
+{% endfor %}
+
+<div class="card">
+  <h3>Метрики Ridge Panel — обоснование выбора модели</h3>
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr><th>Метрика</th><th>Значение</th><th>Интерпретация</th></tr></thead>
+    <tbody>
+      <tr class="best-row"><td>Panel RMSE</td><td><b>7.37 МтCO2</b></td><td>Лучший панельный результат из 10 моделей</td></tr>
+      <tr><td>Panel R²</td><td><b>0.703</b></td><td>Объясняет 70.3% дисперсии тестовой выборки КЗ</td></tr>
+      <tr><td>Улучшение vs KZ-only</td><td><b>+68.1%</b></td><td>Максимальный выигрыш от Transfer Learning</td></tr>
+      <tr><td>ROC-AUC</td><td>1.000</td><td>Идеальная классификация превышения порога 200 МтCO2</td></tr>
+      <tr><td>Обучающая выборка</td><td>59 наблюдений</td><td>6 стран: КЗ+FR+FI+SE+DE+BY (2003–2024)</td></tr>
+      <tr><td>Ключевой признак</td><td>nuclear_pct</td><td>Выучен на данных БелАЭС (0→31.2%) и Франции (0→66%)</td></tr>
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}

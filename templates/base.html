@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{% block title %}KazEnergy Analytics{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+<nav class="sidebar">
+  <div class="sidebar-logo">
+    <h2>KazEnergy Analytics</h2>
+    <p>CO2 и радиационный мониторинг</p>
+  </div>
+  <div class="nav-group">
+    <div class="nav-label">Обзор</div>
+    <a class="nav-link {% if active=='index' %}active{% endif %}" href="/">Главная панель</a>
+    <a class="nav-link {% if active=='history' %}active{% endif %}" href="/history">История КЗ 2000–2024</a>
+  </div>
+  <div class="nav-group">
+    <div class="nav-label">Машинное обучение</div>
+    <a class="nav-link {% if active=='models' %}active{% endif %}" href="/models">Сравнение 10 моделей</a>
+    <a class="nav-link {% if active=='panel' %}active{% endif %}" href="/panel">Transfer Learning</a>
+  </div>
+  <div class="nav-group">
+    <div class="nav-label">Прогнозирование АЭС</div>
+    <a class="nav-link {% if active=='scenarios' %}active{% endif %}" href="/scenarios">Сценарии 2025–2060</a>
+    <a class="nav-link {% if active=='ml_scenarios' %}active{% endif %}" href="/ml_scenarios">ML-прогноз АЭС (Ridge)</a>
+    <a class="nav-link {% if active=='reduction' %}active{% endif %}" href="/reduction">Снижение CO2 при N блоках</a>
+    <a class="nav-link {% if active=='custom' %}active{% endif %}" href="/custom">Интерактивный расчёт</a>
+  </div>
+  <div class="nav-group">
+    <div class="nav-label">Радиация</div>
+    <a class="nav-link {% if active=='radiation' %}active{% endif %}" href="/radiation">Фон Улькен / Балхаш</a>
+    <a class="nav-link {% if active=='dose' %}active{% endif %}" href="/dose">Дозовый профиль GPM</a>
+  </div>
+  <div class="nav-group">
+    <div class="nav-label">Система</div>
+    <a class="nav-link" href="/retrain">Переобучить модели</a>
+  </div>
+</nav>
+<main class="main">
+{% with msgs = get_flashed_messages(with_categories=true) %}
+  {% for cat,msg in msgs %}
+    <div class="flash {{ cat }}">{{ msg }}</div>
+  {% endfor %}
+{% endwith %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

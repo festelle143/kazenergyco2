@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Снижение CO2 — KazEnergy{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Снижение CO2 при N блоках ВВЭР-1200</h1>
+  <p>Расчёт эффекта замещения. Мощность блока: 1.151 ГВт. КИУМ: 0.87. Факторы: уголь 820 г/кВтч, ВВЭР 12 г/кВтч.</p>
+</div>
+
+<div class="chart-box">
+  <h3>Снижение CO2 и углеродоёмкость при N блоках</h3>
+  <img src="{{ url_for('static', filename='charts/reduction.png') }}" alt="reduction">
+</div>
+
+<div class="card">
+  <h3>2 официальных блока ВВЭР-1200 (референдум 2024)</h3>
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:16px">
+    <div class="result-box">
+      <div class="rval">{{ two_blocks.reduction_pct_energy }}%</div>
+      <div class="rsub">снижение CO2 энергосектора от уровня 2024</div>
+    </div>
+    <div class="result-box">
+      <div class="rval">{{ two_blocks.co2_saved_mt }} МтCO2</div>
+      <div class="rsub">ежегодная экономия выбросов</div>
+    </div>
+    <div class="result-box">
+      <div class="rval">{{ two_blocks.grid_intensity_new|int }} г/кВтч</div>
+      <div class="rsub">новая углеродоёмкость сети</div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Таблица: 1–8 блоков ВВЭР-1200</h3>
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr>
+      <th>Блоков</th><th>Мощность, ГВт</th><th>Выработка, ТВтч/год</th>
+      <th>Экономия, МтCO2/год</th><th>Снижение энергосектора</th>
+      <th>Снижение суммарного CO2</th><th>Новая г/кВтч</th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr {% if r.n_blocks == 2 %}class="best-row"{% endif %}
+        style="{% if r.reduction_pct_energy >= 50 %}background:#D4EDDA{% endif %}">
+      <td><b>{{ r.n_blocks }}</b>{% if r.n_blocks==2 %} <span class="badge green">Официальный план</span>{% endif %}</td>
+      <td>{{ r.nuclear_cap_gw }}</td>
+      <td>{{ r.nuclear_twh_yr }}</td>
+      <td>{{ r.co2_saved_mt }}</td>
+      <td class="{{ 'up' if r.reduction_pct_energy >= 50 else '' }}">
+        <b>{{ r.reduction_pct_energy }}%</b></td>
+      <td>{{ r.reduction_pct_total }}%</td>
+      <td class="{{ 'up' if r.grid_intensity_new < 200 else '' }}">{{ r.grid_intensity_new|int }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+
+<div class="card" style="background:#D4EDDA;border-color:#A8D5B5">
+  <h3 style="color:#1E6B3C">Расчётная формула</h3>
+  <p style="margin-top:6px;font-family:monospace;font-size:13px">
+    ExEco = N × 1.151 ГВт × 0.87 КИУМ × 8760 ч = N × {{ '{:.0f}'.format(1.151*0.87*8760) }} ТВтч/год<br>
+    CO2_saved = ExEco × (0.820 − 0.012) кг/кВтч = ExEco × 0.808 кг/кВтч<br>
+    Снижение_энергосектора = CO2_saved / 87.4 × 100%
+  </p>
+</div>
+{% endblock %}

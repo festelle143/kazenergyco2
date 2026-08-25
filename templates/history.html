@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}История КЗ — KazEnergy{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>История электроэнергетики Казахстана 2000–2024</h1>
+  <p>Источники: EDGAR v8.0, IEA World Energy Balances, Казатомпром.</p>
+</div>
+<div class="chart-row">
+  <div class="chart-box">
+    <h3>Выбросы CO2, МтCO2</h3>
+    <img src="{{ url_for('static', filename='charts/co2_history.png') }}" alt="co2">
+  </div>
+  <div class="chart-box">
+    <h3>Структура генерации, ТВтч</h3>
+    <img src="{{ url_for('static', filename='charts/generation.png') }}" alt="gen">
+  </div>
+</div>
+<div class="card">
+  <h3>Полная таблица данных</h3>
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr>
+      <th>Год</th><th>Уголь ТВтч</th><th>Газ ТВтч</th><th>Гидро</th>
+      <th>Ветер</th><th>Солнце</th><th>Итого ТВтч</th>
+      <th>CO2 суммарный</th><th>CO2 энергетика</th><th>г/кВтч</th>
+      <th>ВВП млрд$</th><th>Уран т/год</th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr>
+      <td>{{ r.year }}</td>
+      <td>{{ r.coal_twh }}</td><td>{{ r.gas_twh }}</td><td>{{ r.hydro_twh }}</td>
+      <td>{{ r.wind_twh }}</td><td>{{ r.solar_twh }}</td><td><b>{{ r.total_twh }}</b></td>
+      <td>{{ r.co2_total_mt }}</td><td>{{ r.co2_energy_mt }}</td>
+      <td>{{ r.grid_intensity }}</td><td>{{ r.gdp_bln }}</td><td>{{ r.uranium_t }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Модели — KazEnergy{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Сравнение 10 ML-моделей</h1>
+  <p>Задача: регрессия CO2 (МтCO2). Тестовая выборка: КЗ 2020–2024 (5 точек). Обучение: КЗ 2003–2019 (17 точек).</p>
+</div>
+<div class="chart-box">
+  <h3>Test RMSE и Transfer Learning — все 10 моделей</h3>
+  <img src="{{ url_for('static', filename='charts/models.png') }}" alt="models">
+</div>
+<div class="card">
+  <h3>Метрики качества</h3>
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr>
+      <th>Модель</th><th>Train RMSE</th><th>Test RMSE</th>
+      <th>Train R2</th><th>Test R2</th><th>MAE</th><th>MAPE %</th>
+      <th>ROC-AUC</th><th>F1</th><th>CV RMSE</th><th>CV std</th>
+      <th>Panel RMSE</th><th>Panel R2</th><th>Улучшение %</th>
+    </tr></thead>
+    <tbody>
+    {% for m in models %}
+    <tr {% if loop.first %}{% endif %}>
+      <td><b>{{ m.model_name }}</b></td>
+      <td>{{ "%.3f"|format(m.train_rmse) }}</td>
+      <td>{{ "%.3f"|format(m.test_rmse) }}</td>
+      <td>{{ "%.4f"|format(m.train_r2) }}</td>
+      <td class="{{ 'up' if m.test_r2 > 0 else 'down' }}">{{ "%.4f"|format(m.test_r2) }}</td>
+      <td>{{ "%.3f"|format(m.test_mae) }}</td>
+      <td>{{ "%.2f"|format(m.test_mape) }}</td>
+      <td>{{ "%.3f"|format(m.roc_auc) if m.roc_auc else '—' }}</td>
+      <td>{{ "%.3f"|format(m.f1_score) if m.f1_score else '—' }}</td>
+      <td>{{ "%.3f"|format(m.cv_rmse_mean) }}</td>
+      <td>{{ "%.3f"|format(m.cv_rmse_std) }}</td>
+      <td>{{ "%.3f"|format(m.panel_rmse) if m.panel_rmse else '—' }}</td>
+      <td class="{{ 'up' if m.panel_r2 and m.panel_r2 > 0 else 'down' }}">
+        {{ "%.4f"|format(m.panel_r2) if m.panel_r2 else '—' }}</td>
+      <td class="{{ 'up' if m.improvement_pct and m.improvement_pct > 0 else 'down' }}">
+        {% if m.improvement_pct %}{{ "%+.1f"|format(m.improvement_pct) }}%{% else %}—{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+<div class="card">
+  <h3>Описание классов моделей</h3>
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr><th>Модель</th><th>Класс</th><th>Принцип</th><th>Плюс</th><th>Минус</th></tr></thead>
+    <tbody>
+      <tr><td>Ridge</td><td>Линейная</td><td>L2-штраф на коэффициенты</td><td>Устойчива к мультиколлинеарности</td><td>Не обнуляет признаки</td></tr>
+      <tr><td>Lasso</td><td>Линейная</td><td>L1-штраф, авто-отбор признаков</td><td>Интерпретируема, быстра</td><td>Неустойчива к разрывам</td></tr>
+      <tr><td>ElasticNet</td><td>Линейная</td><td>L1+L2 комбинация</td><td>Баланс Ridge и Lasso</td><td>Два гиперпараметра</td></tr>
+      <tr><td>Bayesian Ridge</td><td>Линейная</td><td>MAP-оценка регуляризации</td><td>Авто-подбор alpha</td><td>Медленнее Ridge</td></tr>
+      <tr><td>Huber</td><td>Линейная (робастная)</td><td>Линейный штраф на большие ошибки</td><td>Устойчива к выбросам</td><td>Хуже на чистых данных</td></tr>
+      <tr><td>Random Forest</td><td>Ансамбль</td><td>300 деревьев, усреднение</td><td>Нелинейные зависимости</td><td>Не экстраполирует</td></tr>
+      <tr><td>Extra Trees</td><td>Ансамбль</td><td>Случайные пороги разбиения</td><td>Быстрее RF</td><td>Те же ограничения</td></tr>
+      <tr><td>Gradient Boosting</td><td>Ансамбль</td><td>Деревья исправляют ошибки друг друга</td><td>Высокая точность</td><td>Медленнее, переобучение</td></tr>
+      <tr><td>HistGradientBoosting</td><td>Ансамбль</td><td>Гистограммный GB</td><td>Быстро на больших данных</td><td>Нестабилен на малых</td></tr>
+      <tr><td>MLP Neural Network</td><td>Нейронная сеть</td><td>3 слоя 64-32-16, ReLU, lbfgs</td><td>Нелинейные паттерны</td><td>Нужно много данных</td></tr>
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}

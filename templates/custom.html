@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Интерактивный расчёт — KazEnergy{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Интерактивный расчёт сценария</h1>
+  <p>Задайте количество блоков, год ввода первого блока и интервал между вводами.</p>
+</div>
+
+<div class="card">
+  <h3>Параметры сценария</h3>
+  <form method="POST" action="/custom">
+    <div class="form-row">
+      <div class="form-group">
+        <label>Количество блоков (1–8)</label>
+        <input type="number" name="n_blocks" min="1" max="8" value="{{ form.n_blocks or 2 }}" required>
+      </div>
+      <div class="form-group">
+        <label>Год ввода первого блока</label>
+        <input type="number" name="start_year" min="2030" max="2050" value="{{ form.start_year or 2035 }}" required>
+      </div>
+      <div class="form-group">
+        <label>Интервал между блоками (лет)</label>
+        <input type="number" name="interval" min="2" max="10" value="{{ form.interval or 5 }}" required>
+      </div>
+      <div class="form-group">
+        <label>Вывод угля к 2060, %</label>
+        <input type="number" name="coal_reduction" min="0" max="90" value="{{ form.coal_reduction or 40 }}" required>
+      </div>
+      <div class="form-group" style="justify-content:flex-end">
+        <button type="submit" class="btn btn-primary">Рассчитать</button>
+      </div>
+    </div>
+  </form>
+</div>
+
+{% if result %}
+<div class="card">
+  <h3>Результат расчёта</h3>
+  <p style="color:#6B6B6B;margin-bottom:12px">
+    {{ result.n_blocks }} блоков ВВЭР-1200, первый в {{ result.start_year }} г.,
+    интервал {{ result.interval }} лет, вывод угля {{ result.coal_reduction }}%
+  </p>
+  <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px">
+    <div class="kpi-card green">
+      <div class="kpi-label">CO2 в 2050</div>
+      <div><span class="kpi-val">{{ "%.1f"|format(result.co2_2050) }}</span> <span class="kpi-unit">МтCO2</span></div>
+      <div class="kpi-delta up">{{ "%+.1f"|format(result.red_2050) }}% vs 2024</div>
+    </div>
+    <div class="kpi-card blue">
+      <div class="kpi-label">г/кВтч в 2050</div>
+      <div><span class="kpi-val">{{ result.gi_2050|int }}</span></div>
+      <div class="kpi-delta {{ 'up' if result.gi_2050 < 200 else '' }}">
+        {{ 'Цель NDC достигнута' if result.gi_2050 < 200 else 'Цель не достигнута' }}</div>
+    </div>
+    <div class="kpi-card {{ 'green' if result.ndc_ok else 'red' }}">
+      <div class="kpi-label">Снижение CO2 2060</div>
+      <div><span class="kpi-val">{{ "%.1f"|format(result.red_2060) }}%</span></div>
+      <div class="kpi-delta">NDC цель: -50%</div>
+    </div>
+    <div class="kpi-card amber">
+      <div class="kpi-label">Доля АЭС в 2050</div>
+      <div><span class="kpi-val">{{ "%.1f"|format(result.nuc_pct_2050) }}%</span></div>
+    </div>
+  </div>
+
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr>
+      <th>Год</th><th>CO2, МтCO2</th><th>г/кВтч</th>
+      <th>АЭС ГВт</th><th>АЭС %</th><th>Уголь ТВтч</th><th>Итого ТВтч</th><th>Снижение %</th>
+    </tr></thead>
+    <tbody>
+    {% for r in result.rows %}
+    <tr style="{% if loop.index0 % 5 == 0 %}background:#FAFAF8{% endif %}">
+      <td>{{ r.year }}</td>
+      <td>{{ "%.1f"|format(r.co2) }}</td>
+      <td class="{{ 'up' if r.gi < 200 else '' }}">{{ r.gi }}</td>
+      <td>{{ "%.2f"|format(r.cap) }}</td>
+      <td>{{ "%.1f"|format(r.nuc_pct) }}</td>
+      <td>{{ "%.1f"|format(r.coal) }}</td>
+      <td>{{ "%.1f"|format(r.total) }}</td>
+      <td class="{{ 'up' if r.red > 0 else 'down' }}">{{ "%+.1f"|format(r.red) }}%</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

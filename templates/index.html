@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Главная — KazEnergy{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Главная панель</h1>
+  <p>Электроэнергетика Казахстана, 2024 г. Прогнозирование CO2 при интеграции АЭС ВВЭР-1200.</p>
+</div>
+
+<div class="kpi-grid">
+{% for k in kpis %}
+<div class="kpi-card {{ k.color }}">
+  <div class="kpi-label">{{ k.label }}</div>
+  <div><span class="kpi-val">{{ k.value }}</span> <span class="kpi-unit">{{ k.unit }}</span></div>
+  <div class="kpi-delta {{ 'up' if k.trend=='up' else 'down' if k.trend=='down' else '' }}">
+    {% if k.delta %}{% if k.delta > 0 %}+{% endif %}{{ k.delta }} к прошлому году{% endif %}
+  </div>
+</div>
+{% endfor %}
+</div>
+
+<div class="chart-row">
+  <div class="chart-box">
+    <h3>Выбросы CO2 и углеродоёмкость 2000–2024</h3>
+    <img src="{{ url_for('static', filename='charts/co2_history.png') }}" alt="CO2">
+  </div>
+  <div class="chart-box">
+    <h3>Структура электрогенерации, ТВтч</h3>
+    <img src="{{ url_for('static', filename='charts/generation.png') }}" alt="Generation">
+  </div>
+</div>
+
+<div class="card">
+  <h3>Сценарии АЭС — итог 2050</h3>
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr>
+      <th>Сценарий</th><th>Блоков</th><th>Ввод</th>
+      <th>CO2 2050, МтCO2</th><th>г/кВтч 2050</th><th>Снижение CO2</th><th>NDC</th>
+    </tr></thead>
+    <tbody>
+      <tr>
+        <td><span class="badge red">C</span> Консервативный</td>
+        <td>1</td><td>2035</td><td>101.7</td><td>492</td>
+        <td class="down">+16%</td><td><span class="badge red">Не выполнен</span></td>
+      </tr>
+      <tr>
+        <td><span class="badge amber">A</span> Базовый</td>
+        <td>2</td><td>2035, 2040</td><td>63.9</td><td>309</td>
+        <td class="down">-27%</td><td><span class="badge amber">Частично</span></td>
+      </tr>
+      <tr class="best-row">
+        <td><span class="badge green">B</span> Зелёный</td>
+        <td>4</td><td>2035, 2040, 2043, 2048</td><td>29.8</td><td>144</td>
+        <td class="up">-66%</td><td><span class="badge green">Выполнен</span></td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+</div>
+
+<div class="chart-box">
+  <h3>Прогноз CO2 и углеродоёмкости по трём сценариям 2025–2060</h3>
+  <img src="{{ url_for('static', filename='charts/scenarios.png') }}" alt="Scenarios">
+</div>
+{% endblock %}

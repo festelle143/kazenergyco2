@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Радиация — KazEnergy{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Радиационный мониторинг — площадка Улькен, оз. Балхаш</h1>
+  <p>Координаты площадки АЭС: 44.352° N, 73.982° E. Период мониторинга: 2020–2024. Лимит МАГАТЭ: 0.5 мкЗв/ч.</p>
+</div>
+<div class="chart-box">
+  <h3>Радиационный фон Улькен/Балхаш и дозовый профиль GPM</h3>
+  <img src="{{ url_for('static', filename='charts/radiation.png') }}" alt="radiation">
+</div>
+
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:18px">
+  <div class="kpi-card green">
+    <div class="kpi-label">Средний фоновый уровень</div>
+    <div><span class="kpi-val">{{ "%.4f"|format(avg_bg) }}</span> <span class="kpi-unit">мкЗв/ч</span></div>
+    <div class="kpi-delta">Улькен, 2020–2024</div>
+  </div>
+  <div class="kpi-card blue">
+    <div class="kpi-label">Лимит МАГАТЭ</div>
+    <div><span class="kpi-val">0.5</span> <span class="kpi-unit">мкЗв/ч</span></div>
+    <div class="kpi-delta">Фон ниже в {{ "{:.0f}".format(0.5/avg_bg) }} раз</div>
+  </div>
+  <div class="kpi-card green">
+    <div class="kpi-label">Доза на 1 км (норм. эксплуатация)</div>
+    <div><span class="kpi-val">0.001</span> <span class="kpi-unit">мЗв/год</span></div>
+    <div class="kpi-delta">В 1000 раз ниже нормы МАГАТЭ (1 мЗв/год)</div>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Ежемесячные данные мониторинга по станциям</h3>
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr><th>Год</th><th>Месяц</th><th>Улькен</th><th>Балхаш</th><th>Конаев</th><th>Статус</th></tr></thead>
+    <tbody>
+    {% for row in monthly %}
+    <tr>
+      <td>{{ row.year }}</td><td>{{ row.month }}</td>
+      <td>{{ row.ulken }}</td><td>{{ row.balkhash }}</td><td>{{ row.konaev }}</td>
+      <td><span class="badge green">НОРМА</span></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Предсказания — KazEnergy{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Предсказания моделей на тестовой выборке 2020–2024</h1>
+  <p>Тест: данные КЗ 2020–2024. Факт CO2: 193.4 / 205.2 / 218.6 / 228.0 / 228.0 МтCO2.</p>
+</div>
+<div class="chart-box">
+  <h3>Предсказания всех моделей vs факт</h3>
+  <img src="{{ url_for('static', filename='charts/predictions.png') }}" alt="pred">
+</div>
+<div class="card">
+  <h3>Таблица предсказаний — режим KZ-only</h3>
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr>
+      <th>Модель</th>
+      <th>2020 (факт 193.4)</th><th>2021 (205.2)</th>
+      <th>2022 (218.6)</th><th>2023 (228.0)</th><th>2024 (228.0)</th>
+      <th>Макс. ошибка</th>
+    </tr></thead>
+    <tbody>
+    {% for m in models %}
+    <tr {% if m.best %}class="best-row"{% endif %}>
+      <td><b>{{ m.name }}</b></td>
+      {% for yr in [2020,2021,2022,2023,2024] %}
+        {% set p = m.preds.get(yr) %}
+        <td>
+          {% if p %}
+            {{ "%.1f"|format(p.predicted) }}
+            <span style="font-size:11px;color:{% if p.residual|abs < 3 %}#1E8449{% elif p.residual|abs < 8 %}#E67E22{% else %}#C0392B{% endif %}">
+              ({{ "%+.1f"|format(p.residual) }})
+            </span>
+          {% else %}—{% endif %}
+        </td>
+      {% endfor %}
+      <td class="{{ 'up' if m.max_err < 5 else 'down' }}">{{ "%.1f"|format(m.max_err) }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p style="font-size:11px;color:#6B6B6B;margin-top:8px;">В скобках — остаток (факт − прогноз). Зелёный: ошибка &lt; 3 МтCO2. Красный: &gt; 8 МтCO2.</p>
+</div>
+{% endblock %}

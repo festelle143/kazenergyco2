@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Сценарии — KazEnergy{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Сценарии интеграции АЭС 2025–2060</h1>
+  <p>Системно-динамическая модель. Факторы эмиссии: уголь 820 г/кВтч, ВВЭР-1200 12 г/кВтч (IPCC AR6). Рост потребления: 2.2%/год.</p>
+</div>
+
+<div class="chart-box">
+  <h3>CO2 энергосектора и углеродоёмкость — три сценария</h3>
+  <img src="{{ url_for('static', filename='charts/scenarios.png') }}" alt="scenarios">
+</div>
+
+{% for sc, rows in scenarios.items() %}
+<div class="card">
+  <h3>
+    <span class="badge {{ 'green' if sc=='B' else 'amber' if sc=='A' else 'red' }}">{{ sc }}</span>
+    {{ labels[sc] }}
+  </h3>
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr>
+      <th>Год</th><th>CO2, МтCO2</th><th>г/кВтч</th>
+      <th>АЭС ГВт</th><th>АЭС %</th><th>Уголь ТВтч</th>
+      <th>Итого ТВтч</th><th>Снижение vs 2024</th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr style="{% if r.nuclear_cap_gw > 0 and loop.previtem is not defined or (loop.previtem and r.nuclear_cap_gw > loop.previtem.nuclear_cap_gw) %}background:#D4EDDA{% endif %}">
+      <td><b>{{ r.year }}</b></td>
+      <td>{{ "%.1f"|format(r.co2_mt) }}</td>
+      <td class="{{ 'up' if r.grid_intensity < 200 else 'down' if r.grid_intensity > 600 else '' }}">
+        {{ r.grid_intensity }}</td>
+      <td>{{ r.nuclear_cap_gw }}</td>
+      <td>{{ r.nuclear_pct }}</td>
+      <td>{{ r.coal_twh }}</td>
+      <td>{{ r.total_twh }}</td>
+      <td class="{{ 'up' if r.reduction_pct > 0 else 'down' }}">
+        {{ "%+.1f"|format(r.reduction_pct) }}%</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}
