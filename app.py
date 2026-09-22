@@ -167,8 +167,9 @@ def api_history(): return jsonify(_q("SELECT * FROM kz_historical ORDER BY year"
 
 @app.route('/api/models')
 def api_models():
-    s=request.args.get('sort','test_rmse')
-    if s not in {'test_rmse','test_r2','panel_rmse','roc_auc'}: s='test_rmse'
+    s = request.args.get('sort', 'test_rmse')
+    if s not in {'test_rmse', 'test_r2', 'panel_rmse', 'dm_pval_vs_naive'}: 
+        s = 'test_rmse'
     return jsonify(_q(f"SELECT * FROM model_metrics ORDER BY {s}"))
 
 @app.route('/api/predictions')

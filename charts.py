@@ -29,7 +29,6 @@ def _q(sql, *args):
     c.close()
     return [dict(r) for r in rows]
 
-
 def gen_co2_history():
     rows = _q("SELECT year,co2_total_mt,co2_energy_mt,grid_intensity FROM kz_historical ORDER BY year")
     yr  = [r['year'] for r in rows]
@@ -53,7 +52,6 @@ def gen_co2_history():
     plt.tight_layout()
     fig.savefig(CHARTS / 'co2_history.png'); plt.close()
 
-
 def gen_generation():
     hist = _q("SELECT year,coal_twh,gas_twh,hydro_twh,wind_twh,solar_twh FROM kz_historical ORDER BY year")
     yr   = [r['year'] for r in hist]
@@ -70,29 +68,21 @@ def gen_generation():
     ax.spines['top'].set_visible(False); ax.spines['right'].set_visible(False)
     plt.tight_layout(); fig.savefig(CHARTS / 'generation.png'); plt.close()
 
-
 def gen_models():
-    """Графики метрик — данные ВСЕГДА берутся из БД, поэтому всегда актуальны"""
     mr = _q("SELECT model_name,test_rmse,test_r2,panel_rmse,panel_r2,improvement_pct FROM model_metrics ORDER BY test_rmse")
-    if not mr:
-        return
-
+    if not mr: return
     names    = [r['model_name'] for r in mr]
     kz_rmse  = [r['test_rmse']  or 0 for r in mr]
-    kz_r2    = [r['test_r2']    or 0 for r in mr]
     pan_rmse = [r['panel_rmse'] or 0 for r in mr]
     imp      = [r['improvement_pct'] or 0 for r in mr]
 
     fig, axes = plt.subplots(1, 3, figsize=(16, 5.5))
-
-    cols0 = ['#1E8449' if i == 0 else '#5D6D7E' if i < 5 else '#922B21'
-             for i in range(len(names))]
+    cols0 = ['#1E8449' if i == 0 else '#5D6D7E' if i < 5 else '#922B21' for i in range(len(names))]
     bars = axes[0].barh(names, kz_rmse, color=cols0, alpha=0.85, height=0.62)
     axes[0].set_title('Test RMSE KZ-only')
     axes[0].set_xlabel('RMSE, МтCO2')
     for b, v in zip(bars, kz_rmse):
-        axes[0].text(v + 0.3, b.get_y() + b.get_height()/2,
-                     f'{v:.2f}', va='center', fontsize=9)
+        axes[0].text(v + 0.3, b.get_y() + b.get_height()/2, f'{v:.2f}', va='center', fontsize=9)
     axes[0].spines['top'].set_visible(False); axes[0].spines['right'].set_visible(False)
 
     x = np.arange(len(names)); w = 0.38
@@ -110,101 +100,77 @@ def gen_models():
     axes[2].axvline(0, color='#555', lw=0.8)
     axes[2].set_title('Transfer Learning: улучшение RMSE %')
     for b, v in zip(bars3, imp):
-        axes[2].text(v + 0.5 if v >= 0 else v - 0.5,
-                     b.get_y() + b.get_height()/2,
-                     f'{v:+.1f}%', va='center',
-                     ha='left' if v >= 0 else 'right', fontsize=9)
+        axes[2].text(v + 0.5 if v >= 0 else v - 0.5, b.get_y() + b.get_height()/2,
+                     f'{v:+.1f}%', va='center', ha='left' if v >= 0 else 'right', fontsize=9)
     axes[2].spines['top'].set_visible(False); axes[2].spines['right'].set_visible(False)
 
     plt.tight_layout()
     fig.savefig(CHARTS / 'models.png'); plt.close()
 
-
 def gen_predictions():
-    preds = _q("""SELECT model_name, year, predicted, actual
-                  FROM predictions WHERE mode='kz_only'
-                  ORDER BY model_name, year""")
+    preds = _q("SELECT model_name, year, predicted, actual FROM predictions WHERE mode='kz_only' ORDER BY model_name, year")
     actual_by_yr = {}
     by_m = {}
     for p in preds:
         actual_by_yr[p['year']] = p['actual']
         by_m.setdefault(p['model_name'], []).append((p['year'], p['predicted']))
-
     yrs_te = sorted(actual_by_yr.keys())
-    if not yrs_te:
-        return
+    if not yrs_te: return
 
     fig, ax = plt.subplots(figsize=(11, 4.5))
-    ax.plot(yrs_te, [actual_by_yr[y] for y in yrs_te],
-            'ks-', lw=2.5, ms=8, label='Факт', zorder=10)
-
+    ax.plot(yrs_te, [actual_by_yr[y] for y in yrs_te], 'ks-', lw=2.5, ms=8, label='Факт', zorder=10)
     colors = ['#1E8449','#2980B9','#8E44AD','#E67E22','#C0392B',
               '#7F8C8D','#17A589','#D35400','#884EA0','#1A5276']
     for i, (nm, pts) in enumerate(sorted(by_m.items())):
         pp = sorted([(y, p) for y, p in pts if y in yrs_te])
         if pp:
-            ax.plot([p[0] for p in pp], [p[1] for p in pp],
-                    'o--', color=colors[i % len(colors)],
+            ax.plot([p[0] for p in pp], [p[1] for p in pp], 'o--', color=colors[i % len(colors)],
                     lw=1.2, ms=5, label=nm[:18], alpha=0.85)
-
     ax.set_title('Предсказания моделей vs факт (тест 2020-2024)')
     ax.set_ylabel('МтCO2')
     ax.legend(fontsize=8, ncol=2)
     ax.spines['top'].set_visible(False); ax.spines['right'].set_visible(False)
     plt.tight_layout(); fig.savefig(CHARTS / 'predictions.png'); plt.close()
 
-
 def gen_scenarios():
     hist = _q("SELECT year,co2_energy_mt,grid_intensity FROM kz_historical WHERE year>=2010")
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 5))
-
-    ax1.plot([r['year'] for r in hist], [r['co2_energy_mt'] for r in hist],
-             'ks-', lw=2, ms=5, label='Факт 2010-2024', zorder=5)
-    ax2.plot([r['year'] for r in hist], [r['grid_intensity'] for r in hist],
-             'ks-', lw=2, ms=5, label='Факт 2010-2024', zorder=5)
-
+    ax1.plot([r['year'] for r in hist], [r['co2_energy_mt'] for r in hist], 'ks-', lw=2, ms=5, label='Факт 2010-2024', zorder=5)
+    ax2.plot([r['year'] for r in hist], [r['grid_intensity'] for r in hist], 'ks-', lw=2, ms=5, label='Факт 2010-2024', zorder=5)
+    
     SC = {'A': ('#2980B9', '--', 'Базовый (2 блока)'),
           'B': ('#1E8449', '-',  'Зелёный (4 блока)'),
           'C': ('#C0392B', ':',  'Конс. (1 блок)')}
     for sid, (col, ls, lbl) in SC.items():
         r = _q(f"SELECT year,co2_mt,grid_intensity FROM scenarios WHERE scenario_id='{sid}' ORDER BY year")
         lw = 2.5 if sid == 'B' else 1.8
-        ax1.plot([x['year'] for x in r], [x['co2_mt'] for x in r],
-                 color=col, lw=lw, ls=ls, label=lbl)
-        ax2.plot([x['year'] for x in r], [x['grid_intensity'] for x in r],
-                 color=col, lw=lw, ls=ls, label=lbl)
-
+        ax1.plot([x['year'] for x in r], [x['co2_mt'] for x in r], color=col, lw=lw, ls=ls, label=lbl)
+        ax2.plot([x['year'] for x in r], [x['grid_intensity'] for x in r], color=col, lw=lw, ls=ls, label=lbl)
+    
     ax1.axhline(43.7, color='#E74C3C', ls='-.', lw=1.5, label='Цель NDC -50%')
     ax2.axhline(200,  color='#1E8449', ls='--', lw=1.8, label='Цель 200 г/кВтч')
-
     for a in [ax1, ax2]:
         a.legend(fontsize=8)
         a.spines['top'].set_visible(False)
         a.spines['right'].set_visible(False)
-
     ax1.set_title('CO2 энергосектора по сценариям, МтCO2')
     ax1.set_ylabel('МтCO2'); ax1.set_xlim(2010, 2060)
     ax2.set_title('Углеродоёмкость по сценариям, г/кВтч')
     ax2.set_ylabel('г/кВтч'); ax2.set_xlim(2025, 2060)
-
     plt.tight_layout(); fig.savefig(CHARTS / 'scenarios.png'); plt.close()
-
 
 def gen_reduction():
     rd = _q("SELECT n_blocks,co2_saved_mt,reduction_pct_energy,grid_intensity_new FROM reduction_summary ORDER BY n_blocks")
-    if not rd:
-        return
+    if not rd: return
     ns    = [r['n_blocks'] for r in rd]
     rpe   = [r['reduction_pct_energy'] for r in rd]
     gi_n  = [r['grid_intensity_new'] for r in rd]
-
+    
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4.5))
-    bar_c = ['#E74C3C' if n == 1 else '#E67E22' if n == 2
-             else '#1E8449' if n <= 4 else '#2980B9' for n in ns]
+    bar_c = ['#E74C3C' if n == 1 else '#E67E22' if n == 2 else '#1E8449' if n <= 4 else '#2980B9' for n in ns]
     bars = ax1.bar(ns, rpe, color=bar_c, alpha=0.85, width=0.6)
     for b, v in zip(bars, rpe):
-        ax1.text(b.get_x() + b.get_width()/2, b.get_height() + 0.4,
-                 f'{v}%', ha='center', fontsize=9, fontweight='bold')
+        ax1.text(b.get_x() + b.get_width()/2, b.get_height() + 0.4, f'{v}%', ha='center', fontsize=9, fontweight='bold')
     ax1.axhline(50, color='#C0392B', ls='--', lw=1.5, label='NDC цель -50%')
     ax1.set_xlabel('Количество блоков ВВЭР-1200')
     ax1.set_ylabel('Снижение CO2 энергосектора, %')
@@ -216,26 +182,20 @@ def gen_reduction():
     ax2.axhline(821, color='#C0392B', ls='--', lw=1.5, label='Текущий 821 г/кВтч')
     ax2.axhline(200, color='#1E8449', ls=':', lw=1.8, label='Цель 200 г/кВтч')
     for x, y in zip(ns, gi_n):
-        ax2.annotate(f'{int(y)}', xy=(x, y), xytext=(0, 8),
-                     textcoords='offset points', ha='center', fontsize=8)
+        ax2.annotate(f'{int(y)}', xy=(x, y), xytext=(0, 8), textcoords='offset points', ha='center', fontsize=8)
     ax2.set_xlabel('Количество блоков'); ax2.set_ylabel('г CO2/кВтч')
     ax2.set_title('Углеродоёмкость при N блоках')
     ax2.legend(); ax2.set_xticks(ns)
     ax2.spines['top'].set_visible(False); ax2.spines['right'].set_visible(False)
-
     plt.tight_layout(); fig.savefig(CHARTS / 'reduction.png'); plt.close()
 
-
 def gen_radiation():
-    import math
     rad  = _q("SELECT year,month,radiation_usv FROM radiation_monitoring WHERE station='Улькен' ORDER BY year,month")
     dose = _q("SELECT distance_km,dose_msv_year FROM dose_profiles WHERE profile_type='normal_operation' ORDER BY distance_km")
-
     yf   = [r['year'] + r['month']/12 for r in rad]
     vals = [r['radiation_usv'] for r in rad]
-
+    
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4.5))
-
     ax1.plot(yf, vals, 'o-', color='#2980B9', lw=1.5, ms=3, alpha=0.8)
     ax1.axhline(0.5, color='#C0392B', ls='--', lw=2, label='Лимит МАГАТЭ 0.5 мкЗв/ч')
     ax1.fill_between(yf, vals, alpha=0.12, color='#2980B9')
@@ -254,21 +214,79 @@ def gen_radiation():
         ax2.set_ylabel('Доза мЗв/год (log)'); ax2.set_xlabel('Расстояние, км')
         ax2.legend(); ax2.grid(True, which='both', alpha=0.4)
         ax2.spines['top'].set_visible(False); ax2.spines['right'].set_visible(False)
-
     plt.tight_layout(); fig.savefig(CHARTS / 'radiation.png'); plt.close()
 
+def gen_scenarios():
+    # Фактические данные 2010-2024
+    hist = _q("SELECT year, co2_energy_mt, grid_intensity FROM kz_historical WHERE year >= 2010 ORDER BY year")
+    hist_yr = [r['year'] for r in hist]
+    hist_co2 = [r['co2_energy_mt'] for r in hist]
+    hist_gi = [r['grid_intensity'] for r in hist]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15, 5.5))
+
+    # Левый график: CO2 энергосектора
+    ax1.plot(hist_yr, hist_co2, 'ks-', lw=2, ms=5, label='Факт 2010-2024', zorder=5)
+
+    # Правый график: Углеродоёмкость
+    # Отобразим исторический отрезок 2025 для корректной стыковки
+    
+    SC_STYLES = {
+        'A': {'col': '#2B7BBA', 'ls': '--', 'lw': 2.0, 'lbl': 'Базовый (2 блока)'},
+        'B': {'col': '#1E8449', 'ls': '-',  'lw': 2.5, 'lbl': 'Зелёный (4 блока)'},
+        'C': {'col': '#C0392B', 'ls': ':',  'lw': 2.2, 'lbl': 'Конс. (1 блок)'}
+    }
+
+    for sid, st in SC_STYLES.items():
+        rows = _q("SELECT year, co2_mt, grid_intensity FROM scenarios WHERE scenario_id=? ORDER BY year", sid)
+        yrs = [r['year'] for r in rows]
+        co2_vals = [r['co2_mt'] for r in rows]
+        gi_vals = [r['grid_intensity'] for r in rows]
+
+        # Соединяем точку 2024 с прогнозом 2025
+        x_co2 = [hist_yr[-1]] + yrs
+        y_co2 = [hist_co2[-1]] + co2_vals
+        
+        ax1.plot(x_co2, y_co2, color=st['col'], ls=st['ls'], lw=st['lw'], label=st['lbl'])
+        ax2.plot(yrs, gi_vals, color=st['col'], ls=st['ls'], lw=st['lw'], label=st['lbl'])
+
+    # Целевые линии NDC и МАГАТЭ/Зеленого перехода
+    ax1.axhline(43.7, color='#E74C3C', ls='-.', lw=1.5, label='Цель NDC -50%')
+    ax2.axhline(200, color='#1E8449', ls='--', lw=1.8, label='Цель 200 г/кВтч')
+
+    # Настройки стилей левого графика
+    ax1.set_title('CO2 энергосектора по сценариям, МтCO2', fontsize=13, pad=10)
+    ax1.set_ylabel('МтCO2', fontsize=11)
+    ax1.set_xlim(2010, 2060)
+    ax1.set_ylim(38, 152)
+    ax1.legend(loc='upper left', frameon=True, facecolor='white', edgecolor='none')
+    ax1.spines['top'].set_visible(False)
+    ax1.spines['right'].set_visible(False)
+
+    # Настройки стилей правого графика
+    ax2.set_title('Углеродоёмкость по сценариям, г/кВтч', fontsize=13, pad=10)
+    ax2.set_ylabel('г/кВтч', fontsize=11)
+    ax2.set_xlim(2025, 2060)
+    ax2.set_ylim(160, 880)
+    ax2.legend(loc='upper right', frameon=True, facecolor='white', edgecolor='none')
+    ax2.spines['top'].set_visible(False)
+    ax2.spines['right'].set_visible(False)
+
+    plt.tight_layout()
+    fig.savefig(CHARTS / 'scenarios.png', dpi=200)
+    plt.close()
+    print("[Charts] График сценариев обновлен.")
 
 def gen_all():
-    """Генерирует все 7 графиков. Вызывается из /retrain"""
     gen_co2_history()
     gen_generation()
     gen_models()        
-    gen_predictions()   
+    gen_predictions()  
     gen_scenarios()
     gen_reduction()
     gen_radiation()
-    print("[Charts] Все 7 графиков обновлены")
-
+    gen_scenarios()
+    print("[Charts] Все графики обновлены.")
 
 if __name__ == '__main__':
     gen_all()

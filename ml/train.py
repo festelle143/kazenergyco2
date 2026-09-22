@@ -1,26 +1,86 @@
 import sys, warnings
 import numpy as np
+import pandas as pd
 from pathlib import Path
+from scipy import stats
+
 warnings.filterwarnings('ignore')
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from sklearn.linear_model import Ridge, Lasso, ElasticNet, BayesianRidge, HuberRegressor
+from sklearn.linear_model import Ridge, LassoCV, ElasticNetCV, BayesianRidge, HuberRegressor, LinearRegression
 from sklearn.ensemble import (RandomForestRegressor, ExtraTreesRegressor,
                                GradientBoostingRegressor, HistGradientBoostingRegressor)
 from sklearn.neural_network import MLPRegressor
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
-from sklearn.base import clone
+from sklearn.base import clone, BaseEstimator, RegressorMixin
 from sklearn.model_selection import TimeSeriesSplit, cross_val_score
-from sklearn.metrics import (mean_squared_error, mean_absolute_error,
-                              r2_score, roc_auc_score, f1_score)
+from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
 import joblib
+
 from db.init import conn
 
 MODELS_DIR = Path(__file__).parent / 'saved'
 MODELS_DIR.mkdir(exist_ok=True)
-THRESH = 200.0
 
+# ----------------------------------------------------------------------
+# NAIVE BASELINES DEFINITIONS
+# ----------------------------------------------------------------------
+class PersistenceForecast(BaseEstimator, RegressorMixin):
+
+    def __init__(self, lag_idx=9):
+        self.lag_idx = lag_idx
+
+    def fit(self, X, y):
+        return self
+
+    def predict(self, X):
+        return X[:, self.lag_idx]
+
+class AutoARIMABaseline(BaseEstimator, RegressorMixin):
+    """1-Step-Ahead Rolling ARIMA(1,1,0) Baseline"""
+    def __init__(self, lag_idx=9, order=(1, 1, 0)):
+        self.lag_idx = lag_idx
+        self.order = order
+
+    def fit(self, X, y):
+        # Выделяем из обучающей выборки только историю Казахстана
+        # В панельной матрице Xpan_tr индекс колонки 'cc' равен 1, а 'KZ' имеет ID = 0
+        if X.shape[1] > 10 and np.any(X[:, 1] == 0):
+            kz_mask = (X[:, 1] == 0)
+            self.y_train_ = np.asarray(y[kz_mask], dtype=float).tolist()
+        else:
+            self.y_train_ = np.asarray(y, dtype=float).tolist()
+        return self
+
+    def predict(self, X):
+        X = np.asarray(X, dtype=float)
+        n = len(X)
+        preds = []
+        history = getattr(self, 'y_train_', []).copy()
+        
+        for i in range(n):
+            if i > 0:
+                history.append(X[i - 1, self.lag_idx])
+            
+            try:
+                from statsmodels.tsa.arima.model import ARIMA
+                if len(history) > 3:
+                    model = ARIMA(history, order=self.order).fit()
+                    fc = float(model.forecast(steps=1)[0])
+                else:
+                    fc = X[i, self.lag_idx]
+            except Exception:
+                # Безопасный фолбэк на лаг (lag1), если ARIMA не сработала или библиотека отсутствует
+                fc = history[-1] if len(history) > 0 else X[i, self.lag_idx]
+                
+            preds.append(fc)
+            
+        return np.array(preds)
+
+# ----------------------------------------------------------------------
+# DATA PANEL & FEATURES
+# ----------------------------------------------------------------------
 PANEL = [
     (2000,'KZ',68.4,20.0,11.1,0.1,0.0,18.3,14.89,789,135.2),
     (2001,'KZ',68.1,20.2,11.1,0.1,0.0,22.1,14.87,771,133.8),
@@ -82,27 +142,72 @@ PANEL = [
     (2023,'BY',2.8,44.6,1.4,7.2,28.4,76.1,9.34,536,48.4),
     (2024,'BY',2.4,40.2,1.5,7.8,31.2,79.3,9.32,481,44.2),
 ]
-COLS=['year','country','coal_pct','gas_pct','hydro_pct','res_pct','nuclear_pct',
-      'gdp_bln','population_m','grid_intensity','co2_total_mt']
-FEATS_KZ =['year','coal_pct','gas_pct','hydro_pct','res_pct','nuclear_pct',
-           'gdp_bln','population_m','grid_intensity','lag1','lag2','lag3']
-FEATS_PAN=['year','cc','coal_pct','gas_pct','hydro_pct','res_pct','nuclear_pct',
-           'gdp_bln','population_m','grid_intensity','lag1','lag2','lag3']
-CC={'KZ':0,'FR':1,'FI':2,'SE':3,'DE':4,'BY':5}
+
+COLS = ['year','country','coal_pct','gas_pct','hydro_pct','res_pct','nuclear_pct',
+        'gdp_bln','population_m','grid_intensity','co2_total_mt']
+FEATS_KZ  = ['year','coal_pct','gas_pct','hydro_pct','res_pct','nuclear_pct',
+             'gdp_bln','population_m','grid_intensity','lag1','lag2','lag3']
+FEATS_PAN = ['year','cc','coal_pct','gas_pct','hydro_pct','res_pct','nuclear_pct',
+             'gdp_bln','population_m','grid_intensity','lag1','lag2','lag3']
+CC = {'KZ':0, 'FR':1, 'FI':2, 'SE':3, 'DE':4, 'BY':5}
 
 def _build():
-    import pandas as pd
-    df=pd.DataFrame(PANEL,columns=COLS)
-    df['cc']=df['country'].map(CC)
-    df=df.sort_values(['country','year']).reset_index(drop=True)
-    for k,n in [('lag1',1),('lag2',2),('lag3',3)]:
-        df[k]=df.groupby('country')['co2_total_mt'].shift(n)
+    df = pd.DataFrame(PANEL, columns=COLS)
+    df['cc'] = df['country'].map(CC)
+    df = df.sort_values(['country','year']).reset_index(drop=True)
+    for k, n in [('lag1',1), ('lag2',2), ('lag3',3)]:
+        df[k] = df.groupby('country')['co2_total_mt'].shift(n)
     return df.dropna().reset_index(drop=True)
 
-MDEFS=[
+# ----------------------------------------------------------------------
+# STATISTICAL HELPER FUNCTIONS
+# ----------------------------------------------------------------------
+def bootstrap_rmse_ci(y_true, y_pred, n_boot=1000, seed=42):
+    """Calculates 95% Bootstrap Confidence Interval for RMSE"""
+    np.random.seed(seed)
+    n = len(y_true)
+    if n < 2:
+        val = float(np.sqrt(mean_squared_error(y_true, y_pred)))
+        return val, val
+    
+    rmses = []
+    for _ in range(n_boot):
+        idx = np.random.choice(n, size=n, replace=True)
+        yt, yp = y_true[idx], y_pred[idx]
+        rmses.append(np.sqrt(mean_squared_error(yt, yp)))
+    return float(np.percentile(rmses, 2.5)), float(np.percentile(rmses, 97.5))
+
+def diebold_mariano_test(y_true, y_pred1, y_pred2, h=1):
+    """
+    Diebold-Mariano Test for forecast accuracy comparison
+    with Harvey, Leybourne, and Newbold (1997) small-sample correction.
+    """
+    e1 = (y_true - y_pred1) ** 2
+    e2 = (y_true - y_pred2) ** 2
+    d = e1 - e2
+    n = len(d)
+    mean_d = np.mean(d)
+    var_d = np.var(d, ddof=1)
+    
+    if var_d == 0 or np.isnan(var_d):
+        return 0.0, 1.0
+        
+    dm_stat = mean_d / np.sqrt(var_d / n)
+    harvey_factor = np.sqrt((n + 1 - 2*h + h*(h - 1)/n) / n)
+    dm_stat_corrected = dm_stat * harvey_factor
+    p_val = 2 * (1 - stats.t.cdf(np.abs(dm_stat_corrected), df=n-1))
+    return float(dm_stat_corrected), float(p_val)
+
+# ----------------------------------------------------------------------
+# MODEL REGISTRY
+# ----------------------------------------------------------------------
+MDEFS = [
+    ("Naive Persistence",   PersistenceForecast(lag_idx=9)),
+    ("Linear Trend",        Pipeline([('sc',StandardScaler()),('m',LinearRegression())])),
+    ("AutoARIMA Baseline",  AutoARIMABaseline(lag_idx=9)),
     ("Ridge Regression",    Pipeline([('sc',StandardScaler()),('m',Ridge(alpha=0.1))])),
-    ("Lasso Regression",    Pipeline([('sc',StandardScaler()),('m',Lasso(alpha=0.01,max_iter=5000))])),
-    ("ElasticNet",          Pipeline([('sc',StandardScaler()),('m',ElasticNet(alpha=0.01,l1_ratio=0.5,max_iter=5000))])),
+    ("Lasso Regression",    Pipeline([('sc',StandardScaler()),('m',LassoCV(alphas=np.logspace(-4, 1, 50), cv=5))])),
+    ("ElasticNet",          Pipeline([('sc',StandardScaler()),('m',ElasticNetCV(l1_ratio=[.1, .5, .7, .9, .95, .99], cv=5))])),
     ("Bayesian Ridge",      Pipeline([('sc',StandardScaler()),('m',BayesianRidge())])),
     ("Huber Regressor",     Pipeline([('sc',StandardScaler()),('m',HuberRegressor(epsilon=1.35,max_iter=500))])),
     ("Random Forest",       RandomForestRegressor(n_estimators=300,max_depth=6,min_samples_leaf=2,random_state=42,n_jobs=-1)),
@@ -112,73 +217,168 @@ MDEFS=[
     ("MLP Neural Network",  Pipeline([('sc',StandardScaler()),('m',MLPRegressor(hidden_layer_sizes=(64,32,16),activation='relu',solver='lbfgs',max_iter=3000,alpha=0.05,random_state=42))])),
 ]
 
+# ----------------------------------------------------------------------
+# MAIN TRAINING PIPELINE
+# ----------------------------------------------------------------------
 def train_all():
-    df=_build()
-    kz=df[df['country']=='KZ'].reset_index(drop=True)
-    n_te=5; n_tr=len(kz)-n_te
-    Xkz=kz[FEATS_KZ].values.astype(float)
-    ykz=kz['co2_total_mt'].values.astype(float)
-    yrs=kz['year'].values[n_tr:]
+    df = _build()
+    kz = df[df['country']=='KZ'].reset_index(drop=True)
+    n_te = 5
+    n_tr = len(kz) - n_te
 
-    kz_te_global=df[(df['country']=='KZ')].tail(n_te).index.tolist()
-    pan_tr_mask=[i for i in df.index if i not in kz_te_global]
-    Xpan_tr=df.loc[pan_tr_mask,FEATS_PAN].values.astype(float)
-    ypan_tr=df.loc[pan_tr_mask,'co2_total_mt'].values.astype(float)
-    Xkz_pan=df.loc[kz_te_global,FEATS_PAN].values.astype(float)
-    ytest=df.loc[kz_te_global,'co2_total_mt'].values.astype(float)
+    Xkz = kz[FEATS_KZ].values.astype(float)
+    ykz = kz['co2_total_mt'].values.astype(float)
+    yrs = kz['year'].values[n_tr:]
 
-    c=conn()
+    kz_te_global = df[(df['country']=='KZ')].tail(n_te).index.tolist()
+    max_train_year = kz['year'].iloc[n_tr - 1]
+    pan_tr_mask = df[(df['year'] <= max_train_year) & (~df.index.isin(kz_te_global))].index.tolist()
+
+    Xpan_tr = df.loc[pan_tr_mask, FEATS_PAN].values.astype(float)
+    ypan_tr = df.loc[pan_tr_mask, 'co2_total_mt'].values.astype(float)
+    Xkz_pan = df.loc[kz_te_global, FEATS_PAN].values.astype(float)
+    ytest = df.loc[kz_te_global, 'co2_total_mt'].values.astype(float)
+
+    c = conn()
     c.execute("DELETE FROM model_metrics")
     c.execute("DELETE FROM predictions")
+    c.execute("DELETE FROM loco_metrics")
+    c.execute("DELETE FROM ohe_metrics")
 
-    print(f"{'Model':<28}{'KZ_RMSE':>10}{'KZ_R2':>8} | {'Pan_RMSE':>10}{'Pan_R2':>8}{'Imp%':>7}")
-    print('-'*73)
+    print(f"{'Model':<22}{'KZ_RMSE [95% CI]':>22} | {'Pan_RMSE [95% CI]':>22}{'Imp%':>7}{'DM p-val':>10}")
+    print('-'*86)
 
-    for name,mdef in MDEFS:
-        mkz=clone(mdef); mkz.fit(Xkz[:n_tr],ykz[:n_tr])
-        pkz=mkz.predict(Xkz[n_tr:])
-        kz_rmse=float(np.sqrt(mean_squared_error(ykz[n_tr:],pkz)))
-        kz_r2=float(r2_score(ykz[n_tr:],pkz))
-        kz_mae=float(mean_absolute_error(ykz[n_tr:],pkz))
-        kz_mape=float(np.mean(np.abs((ykz[n_tr:]-pkz)/(ykz[n_tr:]+1e-9)))*100)
-        tr_rmse=float(np.sqrt(mean_squared_error(ykz[:n_tr],mkz.predict(Xkz[:n_tr]))))
-        tr_r2=float(r2_score(ykz[:n_tr],mkz.predict(Xkz[:n_tr])))
-        tscv=TimeSeriesSplit(n_splits=4)
-        cv=-cross_val_score(clone(mdef),Xkz[:n_tr],ykz[:n_tr],cv=tscv,scoring='neg_root_mean_squared_error')
-        rng=pkz.max()-pkz.min()+1e-9; prob=(pkz-pkz.min())/rng
-        yb=(ykz[n_tr:]>=THRESH).astype(int)
-        roc=float(roc_auc_score(yb,prob)) if len(np.unique(yb))>1 else 0.5
-        f1=float(f1_score(yb,(prob>=0.5).astype(int),zero_division=0))
+    idx_kz_lag = FEATS_KZ.index('lag1')   
+    idx_pan_lag = FEATS_PAN.index('lag1')
 
-        mpan=clone(mdef); mpan.fit(Xpan_tr,ypan_tr)
-        ppan=mpan.predict(Xkz_pan)
-        pan_rmse=float(np.sqrt(mean_squared_error(ytest,ppan)))
-        pan_r2=float(r2_score(ytest,ppan))
-        imp=round((kz_rmse-pan_rmse)/kz_rmse*100,1) if kz_rmse>0 else 0
+    # First pass: Train Naive Persistence to get baseline error vector
+    naive_m = PersistenceForecast(lag_idx=idx_kz_lag)
+    naive_m.fit(Xkz[:n_tr], ykz[:n_tr])
+    pkz_naive = naive_m.predict(Xkz[n_tr:])
 
-        print(f"{name:<28}{kz_rmse:>10.3f}{kz_r2:>8.4f} | {pan_rmse:>10.3f}{pan_r2:>8.4f}{imp:>+7.1f}%")
+    
 
-        slug=name.lower().replace(' ','_')
-        joblib.dump(mkz,MODELS_DIR/f'kz_{slug}.pkl')
-        joblib.dump(mpan,MODELS_DIR/f'pan_{slug}.pkl')
+    for name, mdef in MDEFS:
+        # 1. KZ-Only Model
+        mkz = clone(mdef)
+        if hasattr(mkz, 'lag_idx'):
+            mkz.lag_idx = idx_kz_lag
+        mkz.fit(Xkz[:n_tr], ykz[:n_tr])
+        pkz = mkz.predict(Xkz[n_tr:])
+
+        kz_rmse = float(np.sqrt(mean_squared_error(ykz[n_tr:], pkz)))
+        kz_ci_low, kz_ci_high = bootstrap_rmse_ci(ykz[n_tr:], pkz)
+        kz_r2 = float(r2_score(ykz[n_tr:], pkz))
+        kz_mae = float(mean_absolute_error(ykz[n_tr:], pkz))
+        kz_mape = float(np.mean(np.abs((ykz[n_tr:] - pkz) / (ykz[n_tr:] + 1e-9))) * 100)
+
+        tr_rmse = float(np.sqrt(mean_squared_error(ykz[:n_tr], mkz.predict(Xkz[:n_tr]))))
+        tr_r2 = float(r2_score(ykz[:n_tr], mkz.predict(Xkz[:n_tr])))
+
+        tscv = TimeSeriesSplit(n_splits=3)
+        try:
+            cv = -cross_val_score(clone(mdef), Xkz[:n_tr], ykz[:n_tr], cv=tscv, scoring='neg_root_mean_squared_error')
+            cv_mean, cv_std = float(cv.mean()), float(cv.std())
+        except Exception:
+            cv_mean, cv_std = 0.0, 0.0
+
+        # 2. Panel Transfer Learning Model
+        mpan = clone(mdef)
+        if hasattr(mpan, 'lag_idx'):
+            mpan.lag_idx = idx_pan_lag
+        mpan.fit(Xpan_tr, ypan_tr)
+        ppan = mpan.predict(Xkz_pan)
+
+        pan_rmse = float(np.sqrt(mean_squared_error(ytest, ppan)))
+        pan_ci_low, pan_ci_high = bootstrap_rmse_ci(ytest, ppan)
+        pan_r2 = float(r2_score(ytest, ppan))
+        imp = round((kz_rmse - pan_rmse) / kz_rmse * 100, 1) if kz_rmse > 0 else 0.0
+
+        # 3. Diebold-Mariano Tests
+        dm_stat_naive, dm_pval_naive = diebold_mariano_test(ytest, ppan, pkz_naive)
+        dm_stat_kz, dm_pval_kz = diebold_mariano_test(ytest, ppan, pkz)
+
+        kz_str = f"{kz_rmse:.2f} [{kz_ci_low:.1f}-{kz_ci_high:.1f}]"
+        pan_str = f"{pan_rmse:.2f} [{pan_ci_low:.1f}-{pan_ci_high:.1f}]"
+        print(f"{name:<22}{kz_str:>22} | {pan_str:>22}{imp:>+7.1f}%{dm_pval_naive:>10.4f}")
+
+        slug = name.lower().replace(' ', '_')
+        joblib.dump(mkz, MODELS_DIR / f'kz_{slug}.pkl')
+        joblib.dump(mpan, MODELS_DIR / f'pan_{slug}.pkl')
 
         c.execute("""INSERT INTO model_metrics
-            (model_name,train_rmse,test_rmse,train_r2,test_r2,test_mae,test_mape,
-             roc_auc,f1_score,cv_rmse_mean,cv_rmse_std,panel_rmse,panel_r2,improvement_pct)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (name,round(tr_rmse,4),round(kz_rmse,4),round(tr_r2,4),round(kz_r2,4),
-             round(kz_mae,4),round(kz_mape,3),round(roc,4),round(f1,4),
-             round(float(cv.mean()),4),round(float(cv.std()),4),
-             round(pan_rmse,4),round(pan_r2,4),imp))
+            (model_name, train_rmse, test_rmse, rmse_ci_low, rmse_ci_high,
+             train_r2, test_r2, test_mae, test_mape, cv_rmse_mean, cv_rmse_std,
+             panel_rmse, panel_r2, panel_rmse_ci_low, panel_rmse_ci_high,
+             improvement_pct, dm_stat_vs_naive, dm_pval_vs_naive, dm_stat_vs_kz, dm_pval_vs_kz)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (name, round(tr_rmse,4), round(kz_rmse,4), round(kz_ci_low,4), round(kz_ci_high,4),
+             round(tr_r2,4), round(kz_r2,4), round(kz_mae,4), round(kz_mape,3),
+             round(cv_mean,4), round(cv_std,4),
+             round(pan_rmse,4), round(pan_r2,4), round(pan_ci_low,4), round(pan_ci_high,4),
+             imp, round(dm_stat_naive,4), round(dm_pval_naive,4), round(dm_stat_kz,4), round(dm_pval_kz,4)))
 
-        for yr,pp,pk,act in zip(yrs,ppan,pkz,ykz[n_tr:]):
+        for yr, pp, pk, act in zip(yrs, ppan, pkz, ykz[n_tr:]):
             c.execute("INSERT INTO predictions(model_name,year,predicted,actual,residual,mode) VALUES(?,?,?,?,?,?)",
-                (name,int(yr),round(float(pp),2),round(float(act),2),round(float(act-pp),2),'panel'))
+                (name, int(yr), round(float(pp),2), round(float(act),2), round(float(act-pp),2), 'panel'))
             c.execute("INSERT INTO predictions(model_name,year,predicted,actual,residual,mode) VALUES(?,?,?,?,?,?)",
-                (name,int(yr),round(float(pk),2),round(float(act),2),round(float(act-pk),2),'kz_only'))
+                (name, int(yr), round(float(pk),2), round(float(act),2), round(float(act-pk),2), 'kz_only'))
 
-    c.commit(); c.close()
-    print("\nDone.")
+    # ------------------------------------------------------------------
+    # 4. LEAVE-ONE-COUNTRY-OUT (LOCO) ANALYSIS
+    # ------------------------------------------------------------------
+    print("\n--- Running Leave-One-Country-Out (LOCO) Analysis ---")
+    donor_countries = ['FR', 'FI', 'SE', 'DE', 'BY']
+    for country in donor_countries:
+        loco_tr_mask = [i for i in pan_tr_mask if df.loc[i, 'country'] != country]
+        Xloco_tr = df.loc[loco_tr_mask, FEATS_PAN].values.astype(float)
+        yloco_tr = df.loc[loco_tr_mask, 'co2_total_mt'].values.astype(float)
 
-if __name__=='__main__':
+        for name, mdef in MDEFS:
+            if "Naive" in name or "ARIMA" in name: continue
+            mloco = clone(mdef)
+            mloco.fit(Xloco_tr, yloco_tr)
+            ploco = mloco.predict(Xkz_pan)
+            loco_rmse = float(np.sqrt(mean_squared_error(ytest, ploco)))
+            
+            # Fetch base KZ-only RMSE to calculate improvement
+            r_kz = c.execute("SELECT test_rmse FROM model_metrics WHERE model_name=?", (name,)).fetchone()
+            kz_b_rmse = r_kz[0] if r_kz else loco_rmse
+            loco_imp = round((kz_b_rmse - loco_rmse) / kz_b_rmse * 100, 1)
+
+            c.execute("INSERT INTO loco_metrics(excluded_country, model_name, panel_rmse, improvement_pct) VALUES(?,?,?,?)",
+                      (country, name, round(loco_rmse, 4), loco_imp))
+
+    # ------------------------------------------------------------------
+    # 5. ONE-HOT ENCODING (OHE) CHECK
+    # ------------------------------------------------------------------
+    print("--- Running One-Hot Encoding (OHE) Comparison Check ---")
+    df_ohe = pd.get_dummies(df, columns=['country'], drop_first=False)
+    feats_ohe = [c for c in df_ohe.columns if c not in ['co2_total_mt', 'cc', 'country']]
+    Xpan_ohe_tr = df_ohe.loc[pan_tr_mask, feats_ohe].values.astype(float)
+    Xkz_ohe_te  = df_ohe.loc[kz_te_global, feats_ohe].values.astype(float)
+
+    for name, mdef in MDEFS:
+        if "Naive" in name or "ARIMA" in name: continue
+        # Categorical ID
+        r_pan = c.execute("SELECT panel_rmse, panel_r2 FROM model_metrics WHERE model_name=?", (name,)).fetchone()
+        if r_pan:
+            c.execute("INSERT INTO ohe_metrics(model_name, encoding_type, panel_rmse, panel_r2) VALUES(?,?,?,?)",
+                      (name, 'Categorical_ID', r_pan[0], r_pan[1]))
+        
+        # OHE
+        mohe = clone(mdef)
+        mohe.fit(Xpan_ohe_tr, ypan_tr)
+        pohe = mohe.predict(Xkz_ohe_te)
+        ohe_rmse = float(np.sqrt(mean_squared_error(ytest, pohe)))
+        ohe_r2 = float(r2_score(ytest, pohe))
+        
+        c.execute("INSERT INTO ohe_metrics(model_name, encoding_type, panel_rmse, panel_r2) VALUES(?,?,?,?)",
+                  (name, 'One_Hot_Encoding', round(ohe_rmse, 4), round(ohe_r2, 4)))
+
+    c.commit()
+    c.close()
+    print("\nTraining and statistical validation complete.")
+
+if __name__ == '__main__':
     train_all()
