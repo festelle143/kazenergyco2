@@ -30,20 +30,18 @@ SCENARIOS_CONFIG = {
     }
 }
 
-EF_COAL = 0.96  # Экибастузский/Карагандинский уголь (т CO2 / МВтч)
-EF_GAS = 0.42   # Газовая генерация (т CO2 / МВтч)
+EF_COAL = 0.96  
+EF_GAS = 0.42   
 
 def generate_scenario_predictions():
     c = conn()
     
-    # 1. Загрузка обученной ML-модели (например, MLP или Ridge)
     model_path = MODELS_DIR / 'pan_mlp_neural_network.pkl'
     if not model_path.exists():
         model_path = MODELS_DIR / 'pan_ridge_regression.pkl'
         
     model = joblib.load(model_path)
     
-    # 2. Получение базового 2024 года
     hist = c.execute("""
         SELECT year, coal_pct, gas_pct, hydro_pct, res_pct, nuclear_pct,
                gdp_bln, population_m, grid_intensity, co2_energy_mt, total_twh
@@ -69,8 +67,7 @@ def generate_scenario_predictions():
             curr_gdp *= 1.025
             curr_pop *= 1.008
             
-            # 3. Использование ML-модели для корректировки удельной углеродоемкости
-            # Вычисляем предварительную плановую структуру сети
+            
             n_blocks = 0
             for b_yr, b_count in sorted(cfg['blocks'].items()):
                 if yr >= b_yr:
@@ -84,22 +81,18 @@ def generate_scenario_predictions():
             coal_p = max(5.0, coal_p - coal_decline)
             gas_p = max(10.0, 100.0 - coal_p - hydro_p - res_p)
             
-            # Оценка энергопотребления (ТВтч)
             curr_total_twh *= 1.018
             nuclear_p = min(35.0, (nuclear_twh / curr_total_twh) * 100)
             gas_p = max(10.0, 100.0 - coal_p - hydro_p - res_p - nuclear_p)
             
-            # Расчет физического объема генерации на основе баланса
             coal_twh = curr_total_twh * (coal_p / 100.0)
             gas_twh = curr_total_twh * (gas_p / 100.0)
             hydro_twh = curr_total_twh * (hydro_p / 100.0)
             wind_twh = curr_total_twh * (res_p * 0.6 / 100.0)
             solar_twh = curr_total_twh * (res_p * 0.4 / 100.0)
             
-            # Углеродоемкость сети (г CO2 / кВтч)
             grid_intensity = (coal_p * 9.6 + gas_p * 4.2)
             
-            # 4. Расчет CO2 через физический баланс энергосектора
             pred_co2 = (coal_twh * EF_COAL) + (gas_twh * EF_GAS)
             
             reduction_pct = ((base_co2_energy - pred_co2) / base_co2_energy) * 100

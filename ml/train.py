@@ -23,9 +23,6 @@ from db.init import conn
 MODELS_DIR = Path(__file__).parent / 'saved'
 MODELS_DIR.mkdir(exist_ok=True)
 
-# ----------------------------------------------------------------------
-# NAIVE BASELINES DEFINITIONS
-# ----------------------------------------------------------------------
 class PersistenceForecast(BaseEstimator, RegressorMixin):
 
     def __init__(self, lag_idx=9):
@@ -44,8 +41,6 @@ class AutoARIMABaseline(BaseEstimator, RegressorMixin):
         self.order = order
 
     def fit(self, X, y):
-        # Выделяем из обучающей выборки только историю Казахстана
-        # В панельной матрице Xpan_tr индекс колонки 'cc' равен 1, а 'KZ' имеет ID = 0
         if X.shape[1] > 10 and np.any(X[:, 1] == 0):
             kz_mask = (X[:, 1] == 0)
             self.y_train_ = np.asarray(y[kz_mask], dtype=float).tolist()
@@ -78,9 +73,6 @@ class AutoARIMABaseline(BaseEstimator, RegressorMixin):
             
         return np.array(preds)
 
-# ----------------------------------------------------------------------
-# DATA PANEL & FEATURES
-# ----------------------------------------------------------------------
 PANEL = [
     (2000,'KZ',68.4,20.0,11.1,0.1,0.0,18.3,14.89,789,135.2),
     (2001,'KZ',68.1,20.2,11.1,0.1,0.0,22.1,14.87,771,133.8),
@@ -159,9 +151,7 @@ def _build():
         df[k] = df.groupby('country')['co2_total_mt'].shift(n)
     return df.dropna().reset_index(drop=True)
 
-# ----------------------------------------------------------------------
-# STATISTICAL HELPER FUNCTIONS
-# ----------------------------------------------------------------------
+
 def bootstrap_rmse_ci(y_true, y_pred, n_boot=1000, seed=42):
     """Calculates 95% Bootstrap Confidence Interval for RMSE"""
     np.random.seed(seed)
@@ -178,10 +168,7 @@ def bootstrap_rmse_ci(y_true, y_pred, n_boot=1000, seed=42):
     return float(np.percentile(rmses, 2.5)), float(np.percentile(rmses, 97.5))
 
 def diebold_mariano_test(y_true, y_pred1, y_pred2, h=1):
-    """
-    Diebold-Mariano Test for forecast accuracy comparison
-    with Harvey, Leybourne, and Newbold (1997) small-sample correction.
-    """
+    
     e1 = (y_true - y_pred1) ** 2
     e2 = (y_true - y_pred2) ** 2
     d = e1 - e2
@@ -198,28 +185,24 @@ def diebold_mariano_test(y_true, y_pred1, y_pred2, h=1):
     p_val = 2 * (1 - stats.t.cdf(np.abs(dm_stat_corrected), df=n-1))
     return float(dm_stat_corrected), float(p_val)
 
-# ----------------------------------------------------------------------
-# MODEL REGISTRY
-# ----------------------------------------------------------------------
-MDEFS = [
+def get_mdefs(seed=42):
+    return [
     ("Naive Persistence",   PersistenceForecast(lag_idx=9)),
     ("Linear Trend",        Pipeline([('sc',StandardScaler()),('m',LinearRegression())])),
     ("AutoARIMA Baseline",  AutoARIMABaseline(lag_idx=9)),
-    ("Ridge Regression",    Pipeline([('sc',StandardScaler()),('m',Ridge(alpha=0.1))])),
-    ("Lasso Regression",    Pipeline([('sc',StandardScaler()),('m',LassoCV(alphas=np.logspace(-4, 1, 50), cv=5))])),
+    ("Ridge Regression",    Pipeline([('sc',StandardScaler()),('m',Ridge(alpha=0.1, random_state=seed))])),
+    ("Lasso Regression",    Pipeline([('sc',StandardScaler()),('m',LassoCV(alphas=np.logspace(-4, 1, 50), cv=5, random_state=seed))])),
     ("ElasticNet",          Pipeline([('sc',StandardScaler()),('m',ElasticNetCV(l1_ratio=[.1, .5, .7, .9, .95, .99], cv=5))])),
     ("Bayesian Ridge",      Pipeline([('sc',StandardScaler()),('m',BayesianRidge())])),
     ("Huber Regressor",     Pipeline([('sc',StandardScaler()),('m',HuberRegressor(epsilon=1.35,max_iter=500))])),
-    ("Random Forest",       RandomForestRegressor(n_estimators=300,max_depth=6,min_samples_leaf=2,random_state=42,n_jobs=-1)),
-    ("Extra Trees",         ExtraTreesRegressor(n_estimators=300,max_depth=6,min_samples_leaf=2,random_state=42,n_jobs=-1)),
-    ("Gradient Boosting",   GradientBoostingRegressor(n_estimators=200,max_depth=3,learning_rate=0.05,subsample=0.85,random_state=42)),
-    ("HistGradientBoosting",HistGradientBoostingRegressor(max_iter=300,max_depth=4,learning_rate=0.05,random_state=42)),
-    ("MLP Neural Network",  Pipeline([('sc',StandardScaler()),('m',MLPRegressor(hidden_layer_sizes=(64,32,16),activation='relu',solver='lbfgs',max_iter=3000,alpha=0.05,random_state=42))])),
+    ("Random Forest",       RandomForestRegressor(n_estimators=300,max_depth=6,min_samples_leaf=2,random_state=seed,n_jobs=-1)),
+    ("Extra Trees",         ExtraTreesRegressor(n_estimators=300,max_depth=6,min_samples_leaf=2,random_state=seed,n_jobs=-1)),
+    ("Gradient Boosting",   GradientBoostingRegressor(n_estimators=200,max_depth=3,learning_rate=0.05,subsample=0.85,random_state=seed)),
+    ("HistGradientBoosting",HistGradientBoostingRegressor(max_iter=300,max_depth=4,learning_rate=0.05,random_state=seed)),
+    ("MLP Neural Network",  Pipeline([('sc',StandardScaler()),('m',MLPRegressor(hidden_layer_sizes=(64,32,16),activation='relu',solver='lbfgs',max_iter=3000,alpha=0.05,random_state=seed))])),
 ]
+MDEFS = get_mdefs(seed=42)
 
-# ----------------------------------------------------------------------
-# MAIN TRAINING PIPELINE
-# ----------------------------------------------------------------------
 def train_all():
     df = _build()
     kz = df[df['country']=='KZ'].reset_index(drop=True)
@@ -240,10 +223,18 @@ def train_all():
     ytest = df.loc[kz_te_global, 'co2_total_mt'].values.astype(float)
 
     c = conn()
+    c.execute("""CREATE TABLE IF NOT EXISTS multi_seed_metrics (
+                    model_name TEXT,
+                    scenario TEXT,
+                    mean_rmse REAL,
+                    std_rmse REAL,
+                    rmse_formatted TEXT
+                )""")
     c.execute("DELETE FROM model_metrics")
     c.execute("DELETE FROM predictions")
     c.execute("DELETE FROM loco_metrics")
     c.execute("DELETE FROM ohe_metrics")
+    c.execute("DELETE FROM multi_seed_metrics")
 
     print(f"{'Model':<22}{'KZ_RMSE [95% CI]':>22} | {'Pan_RMSE [95% CI]':>22}{'Imp%':>7}{'DM p-val':>10}")
     print('-'*86)
@@ -251,7 +242,6 @@ def train_all():
     idx_kz_lag = FEATS_KZ.index('lag1')   
     idx_pan_lag = FEATS_PAN.index('lag1')
 
-    # First pass: Train Naive Persistence to get baseline error vector
     naive_m = PersistenceForecast(lag_idx=idx_kz_lag)
     naive_m.fit(Xkz[:n_tr], ykz[:n_tr])
     pkz_naive = naive_m.predict(Xkz[n_tr:])
@@ -259,7 +249,6 @@ def train_all():
     
 
     for name, mdef in MDEFS:
-        # 1. KZ-Only Model
         mkz = clone(mdef)
         if hasattr(mkz, 'lag_idx'):
             mkz.lag_idx = idx_kz_lag
@@ -282,7 +271,6 @@ def train_all():
         except Exception:
             cv_mean, cv_std = 0.0, 0.0
 
-        # 2. Panel Transfer Learning Model
         mpan = clone(mdef)
         if hasattr(mpan, 'lag_idx'):
             mpan.lag_idx = idx_pan_lag
@@ -294,7 +282,6 @@ def train_all():
         pan_r2 = float(r2_score(ytest, ppan))
         imp = round((kz_rmse - pan_rmse) / kz_rmse * 100, 1) if kz_rmse > 0 else 0.0
 
-        # 3. Diebold-Mariano Tests
         dm_stat_naive, dm_pval_naive = diebold_mariano_test(ytest, ppan, pkz_naive)
         dm_stat_kz, dm_pval_kz = diebold_mariano_test(ytest, ppan, pkz)
 
@@ -324,10 +311,42 @@ def train_all():
             c.execute("INSERT INTO predictions(model_name,year,predicted,actual,residual,mode) VALUES(?,?,?,?,?,?)",
                 (name, int(yr), round(float(pk),2), round(float(act),2), round(float(act-pk),2), 'kz_only'))
 
-    # ------------------------------------------------------------------
-    # 4. LEAVE-ONE-COUNTRY-OUT (LOCO) ANALYSIS
-    # ------------------------------------------------------------------
-    print("\n--- Running Leave-One-Country-Out (LOCO) Analysis ---")
+    print("\n" + "="*86)
+    print("Запуск Multi-Seed Experiment (30 seeds) для Target-Only и Panel Transfer...")
+    print("="*86)
+    
+    num_seeds = 30
+    scenarios = [
+        ("Target-Only", Xkz[:n_tr], ykz[:n_tr], Xkz[n_tr:], ykz[n_tr:], idx_kz_lag),
+        ("Panel Transfer", Xpan_tr, ypan_tr, Xkz_pan, ytest, idx_pan_lag)
+    ]
+    
+    for sc_name, X_tr, y_tr, X_te, y_te, lag_i in scenarios:
+        seed_results = {}
+        for s in range(1, num_seeds + 1):
+            mdefs_s = get_mdefs(seed=s)
+            for name, mdef in mdefs_s:
+                if name not in seed_results:
+                    seed_results[name] = []
+                m = clone(mdef)
+                if hasattr(m, 'lag_idx'):
+                    m.lag_idx = lag_i
+                m.fit(X_tr, y_tr)
+                preds = m.predict(X_te)
+                rmse = float(np.sqrt(mean_squared_error(y_te, preds)))
+                seed_results[name].append(rmse)
+        
+        print(f"\nРезультаты [{sc_name}]:")
+        for name, rmses in seed_results.items():
+            mean_v = float(np.mean(rmses))
+            std_v = float(np.std(rmses))
+            fmt_v = f"{mean_v:.2f} ± {std_v:.2f}"
+            print(f"  - {name:<22}: {fmt_v}")
+            c.execute("""INSERT INTO multi_seed_metrics
+                         (model_name, scenario, mean_rmse, std_rmse, rmse_formatted)
+                         VALUES (?, ?, ?, ?, ?)""",
+                      (name, sc_name, round(mean_v, 4), round(std_v, 4), fmt_v))
+            
     donor_countries = ['FR', 'FI', 'SE', 'DE', 'BY']
     for country in donor_countries:
         loco_tr_mask = [i for i in pan_tr_mask if df.loc[i, 'country'] != country]
@@ -341,7 +360,6 @@ def train_all():
             ploco = mloco.predict(Xkz_pan)
             loco_rmse = float(np.sqrt(mean_squared_error(ytest, ploco)))
             
-            # Fetch base KZ-only RMSE to calculate improvement
             r_kz = c.execute("SELECT test_rmse FROM model_metrics WHERE model_name=?", (name,)).fetchone()
             kz_b_rmse = r_kz[0] if r_kz else loco_rmse
             loco_imp = round((kz_b_rmse - loco_rmse) / kz_b_rmse * 100, 1)
@@ -349,10 +367,6 @@ def train_all():
             c.execute("INSERT INTO loco_metrics(excluded_country, model_name, panel_rmse, improvement_pct) VALUES(?,?,?,?)",
                       (country, name, round(loco_rmse, 4), loco_imp))
 
-    # ------------------------------------------------------------------
-    # 5. ONE-HOT ENCODING (OHE) CHECK
-    # ------------------------------------------------------------------
-    print("--- Running One-Hot Encoding (OHE) Comparison Check ---")
     df_ohe = pd.get_dummies(df, columns=['country'], drop_first=False)
     feats_ohe = [c for c in df_ohe.columns if c not in ['co2_total_mt', 'cc', 'country']]
     Xpan_ohe_tr = df_ohe.loc[pan_tr_mask, feats_ohe].values.astype(float)
@@ -366,7 +380,6 @@ def train_all():
             c.execute("INSERT INTO ohe_metrics(model_name, encoding_type, panel_rmse, panel_r2) VALUES(?,?,?,?)",
                       (name, 'Categorical_ID', r_pan[0], r_pan[1]))
         
-        # OHE
         mohe = clone(mdef)
         mohe.fit(Xpan_ohe_tr, ypan_tr)
         pohe = mohe.predict(Xkz_ohe_te)
@@ -379,6 +392,7 @@ def train_all():
     c.commit()
     c.close()
     print("\nTraining and statistical validation complete.")
+
 
 if __name__ == '__main__':
     train_all()

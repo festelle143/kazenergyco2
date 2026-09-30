@@ -217,7 +217,6 @@ def gen_radiation():
     plt.tight_layout(); fig.savefig(CHARTS / 'radiation.png'); plt.close()
 
 def gen_scenarios():
-    # Фактические данные 2010-2024
     hist = _q("SELECT year, co2_energy_mt, grid_intensity FROM kz_historical WHERE year >= 2010 ORDER BY year")
     hist_yr = [r['year'] for r in hist]
     hist_co2 = [r['co2_energy_mt'] for r in hist]
@@ -225,11 +224,9 @@ def gen_scenarios():
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15, 5.5))
 
-    # Левый график: CO2 энергосектора
     ax1.plot(hist_yr, hist_co2, 'ks-', lw=2, ms=5, label='Факт 2010-2024', zorder=5)
 
-    # Правый график: Углеродоёмкость
-    # Отобразим исторический отрезок 2025 для корректной стыковки
+    
     
     SC_STYLES = {
         'A': {'col': '#2B7BBA', 'ls': '--', 'lw': 2.0, 'lbl': 'Базовый (2 блока)'},
@@ -250,11 +247,9 @@ def gen_scenarios():
         ax1.plot(x_co2, y_co2, color=st['col'], ls=st['ls'], lw=st['lw'], label=st['lbl'])
         ax2.plot(yrs, gi_vals, color=st['col'], ls=st['ls'], lw=st['lw'], label=st['lbl'])
 
-    # Целевые линии NDC и МАГАТЭ/Зеленого перехода
     ax1.axhline(43.7, color='#E74C3C', ls='-.', lw=1.5, label='Цель NDC -50%')
     ax2.axhline(200, color='#1E8449', ls='--', lw=1.8, label='Цель 200 г/кВтч')
 
-    # Настройки стилей левого графика
     ax1.set_title('CO2 энергосектора по сценариям, МтCO2', fontsize=13, pad=10)
     ax1.set_ylabel('МтCO2', fontsize=11)
     ax1.set_xlim(2010, 2060)
@@ -263,7 +258,6 @@ def gen_scenarios():
     ax1.spines['top'].set_visible(False)
     ax1.spines['right'].set_visible(False)
 
-    # Настройки стилей правого графика
     ax2.set_title('Углеродоёмкость по сценариям, г/кВтч', fontsize=13, pad=10)
     ax2.set_ylabel('г/кВтч', fontsize=11)
     ax2.set_xlim(2025, 2060)
@@ -275,7 +269,6 @@ def gen_scenarios():
     plt.tight_layout()
     fig.savefig(CHARTS / 'scenarios.png', dpi=200)
     plt.close()
-    print("[Charts] График сценариев обновлен.")
 
 def gen_all():
     gen_co2_history()
@@ -286,7 +279,5 @@ def gen_all():
     gen_reduction()
     gen_radiation()
     gen_scenarios()
-    print("[Charts] Все графики обновлены.")
-
 if __name__ == '__main__':
     gen_all()
